@@ -1,9 +1,15 @@
 const mysql = require('mysql2/promise')
 
+const production = process.env.NODE_ENV === 'production'
+const databaseUser = process.env.DB_USER?.trim()
+if (production && (!databaseUser || /^root$/i.test(databaseUser) || !process.env.DB_PASSWORD?.trim())) {
+  throw new Error('生产数据库必须配置专用 DB_USER 和 DB_PASSWORD')
+}
+
 const pool = mysql.createPool({
   host: process.env.DB_HOST || 'localhost',
   port: Number(process.env.DB_PORT) || 3306,
-  user: process.env.DB_USER || 'root',
+  user: databaseUser || 'root',
   password: process.env.DB_PASSWORD || '',
   database: process.env.DB_NAME || 'verra_voile',
   waitForConnections: true,

@@ -4,7 +4,7 @@ const http = require('http')
 const express = require('express')
 const cors = require('cors')
 const path = require('path')
-const { initDB } = require('./db')
+const { initDB, pool } = require('./db')
 const { initChat } = require('./chat')
 const { initAgentSocket } = require('./agent-socket')
 const reservationRouter = require('./routes/reservation')
@@ -53,6 +53,21 @@ app.use('/api/analytics', analyticsRouter)
 // 健康检查
 app.get('/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() })
+})
+
+let readinessQuery
+app.get('/ready', async (req, res) => {
+  // Share one check while the connection pool is busy.
+  readinessQuery ??= pool.query({ sql: 'SELECT 1', timeout: 2000 })
+    .then(() => true, () => false)
+    .finally(() => { readinessQuery = undefined })
+  let timer
+  const ready = await Promise.race([
+    readinessQuery,
+    new Promise(resolve => { timer = setTimeout(() => resolve(false), 2500) }),
+  ])
+  clearTimeout(timer)
+  res.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'unavailable' })
 })
 
 // 启动服务
