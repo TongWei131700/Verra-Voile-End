@@ -1,4 +1,5 @@
 const mysql = require('mysql2/promise')
+const { ensureRadarArchive } = require('./radar/archive')
 
 const production = process.env.NODE_ENV === 'production'
 const databaseUser = process.env.DB_USER?.trim()
@@ -215,6 +216,7 @@ async function initDB() {
 
   // 埋点事件表
   await ensureAnalyticsEventsTable(pool)
+  await ensureRadarArchive(pool)
 
   // 目的地场地表（含城市分组字段）
   await ensureDestinationTable(pool)
