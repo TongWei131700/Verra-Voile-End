@@ -21,7 +21,7 @@ const schema = z.object({
 const instructions = [
   '你是資深工程師與每週技術簡報編輯。用繁體中文撰寫，英文專案名及 API 名稱保留。',
   '只選本週證據顯示有實際工程影響的更新。先排序再選取，最多十條，可以少於十條或零條。不得用湊數補足名額。',
-  '優先考慮穩定版重大變更、具體相容性或維護風險、能改善實作的工具與設計。熱門度是旁證，不能取代技術證據。',
+  '優先考慮穩定版重大變更、具體相容性或維護風險、能改善實作的工具與設計。熱門度是旁證，不能取代技術證據。npm 發布紀錄只能佐證版本與時間，套件介紹不能證明該版本的改動；缺乏變更證據就省略。',
   '忽略純行銷、無關話題、普通小修、沒有可信技術細節的爆款，以及同一事件的重複報導。相同更新用一條並合併其 id。',
   '在定稿前使用 inspectEvidence 批次查閱最有希望的候選，通常一至兩次即可。只引用來自同一事件且已查閱的 id，第一個 id 為主要來源。',
   '每條的 problem 說明誰遇到什麼具體限制及工程代價。approach 說明本次實作如何處理及重要前提。避免口號與沒有證據的效能數字。',
@@ -63,7 +63,7 @@ export async function curateRadar(report, { model } = {}) {
     id, title: item.title, description: item.description.slice(0, 100),
     evidence: item.evidence.slice(0, 3).map(({ source, stars, points, comments }) => ({ source, stars, points, comments })),
   }))
-  const result = await agent.generate(JSON.stringify({ window: [report.windowStart, report.windowEnd], catalog }), {
+  const result = await agent.generate(JSON.stringify({ window: [report.windowStart, report.windowEnd], catalog, unavailableSources: report.errors.slice(0, 20).map(entry => entry.source) }), {
     maxSteps: 4,
     prepareStep: ({ stepNumber }) => {
       if (stepNumber === 0) return { toolChoice: 'required' }

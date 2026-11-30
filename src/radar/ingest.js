@@ -108,7 +108,13 @@ async function ingestRadar({ now = new Date(), baseline, githubToken = process.e
   async function request(source, url, transform, { headers, json = false } = {}) {
     try {
       const response = await fetchImpl(url, { headers, signal: AbortSignal.timeout(12_000) })
-      if (!response.ok) throw new Error('HTTP ' + response.status)
+      if (!response.ok) {
+        const isGithub = source.startsWith('GitHub /')
+        const limited = response.status === 429 || (response.status === 403
+          && (response.headers.get('x-ratelimit-remaining') === '0' || response.headers.has('retry-after')))
+        if (isGithub && limited) throw new Error('GitHub 搜尋已限流（HTTP ' + response.status + '）')
+        throw new Error('HTTP ' + response.status)
+      }
       const result = transform(await (json ? response.json() : response.text()))
       successfulQueries++
       return result
@@ -118,7 +124,9 @@ async function ingestRadar({ now = new Date(), baseline, githubToken = process.e
     }
   }
 
-  const github = (profile.terms?.slice(0, 4) ?? GITHUB_TERMS).flatMap(term => ['created', 'pushed'].map(activity => {
+  const anonymousTerm = { agent: 'ai-agent', frontend: 'frontend', node: 'nodejs' }[topic]
+  const githubTerms = githubToken ? (profile.terms?.slice(0, 4) ?? GITHUB_TERMS) : [anonymousTerm]
+  const github = githubTerms.flatMap(term => ['created', 'pushed'].map(activity => {
     const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'Weekly-Agent-Radar' }
     if (githubToken) headers.Authorization = 'Bearer ' + githubToken
     const query = '"' + term + '" in:name,description,topics fork:false archived:false stars:>=50 '
@@ -183,7 +191,32 @@ async function ingestRadar({ now = new Date(), baseline, githubToken = process.e
         evidence: [{ source, url: article.url, date: new Date(article.published).toISOString() }] }]
     })))
 
-  const results = (await Promise.all([...official, ...github, ...hn])).flat()
+  const npm = profile.packages.map(name => request('npm Registry / ' + name,
+    params('https://registry.npmjs.org/-/v1/search', { text: name, size: 25 }), data => {
+      if (!Array.isArray(data.objects)) throw new Error('npm 回應缺少 objects')
+      const item = data.objects.find(entry => entry.package?.name === name)?.package
+      if (!item || !/^\d+\.\d+\.\d+$/.test(item.version) || !recent(item.date)) return []
+      const url = 'https://www.npmjs.com/package/' + name + '/v/' + item.version
+      return [{ title: name + ' ' + item.version, url, description: plain(item.description ?? ''),
+        evidence: [{ source: 'npm Registry', signal: 'package-published', url, date: item.date }] }]
+    }, { json: true }))
+
+  const community = profile.communityTags.map(tag => request('DEV Community / ' + tag,
+    params('https://dev.to/api/articles', { tag, top: 7, per_page: 20 }), data => {
+      if (!Array.isArray(data)) throw new Error('DEV 回應格式無法辨識')
+      return data.flatMap(post => {
+        const url = webUrl(post.url)
+        if (!url || !recent(post.published_at)
+          || !(post.public_reactions_count >= 10 || post.comments_count >= 5)) return []
+        const title = plain(post.title ?? '', 200)
+        const description = plain(post.description ?? '')
+        if (!title || (topic === 'agent' && !TOPIC.test(title + ' ' + description))) return []
+        return [{ title, url, description, evidence: [{ source: 'DEV Community', url,
+          date: post.published_at, points: post.public_reactions_count, comments: post.comments_count }] }]
+      })
+    }, { json: true, headers: { 'User-Agent': 'Weekly-Agent-Radar', Accept: 'application/json' } }))
+
+  const results = (await Promise.all([...official, ...npm, ...hn, ...community, ...github])).flat()
   const candidates = mergeCandidates(results).filter(item => !NOISE.test(item.title))
   return { topic, windowStart: new Date(cutoff).toISOString(), windowEnd: now.toISOString(),
     successfulQueries, candidates, githubObservations, errors }
