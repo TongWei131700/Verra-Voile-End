@@ -4,6 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "spec": "openspec",
+    "spec:check": "node .github/require-specs.mjs && openspec validate --all --strict --no-interactive && openspec validate --archived --strict --no-interactive",
     "start": "node src/index.js",
     "dev": "lsof -ti:3000 | xargs kill -9 2>/dev/null; node --watch src/index.js",
     "test:agent": "node --test test/agent*.test.js"
@@ -42,6 +44,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@fission-ai/openspec": "2.2.0",
     "puppeteer-core": "^25.4.0"
   },
   "engines": {
