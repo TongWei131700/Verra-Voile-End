@@ -2,6 +2,10 @@
 
 本仓库提供 Express HTTP API 和 Socket.IO 服务。入口为 `src/index.js`，HTTP 路由位于 `src/routes/`，数据库初始化位于 `src/db.js`。婚礼策划 Agent 的执行协议、限额和测试见 [AGENT.md](AGENT.md)。项目技能索引见 [SKILLS.md](SKILLS.md)。
 
+## 生产发布
+
+在本仓库运行 `npm run deploy` 发布后端已提交的版本，命令会等待生产服务器返回验收结果。前后端一起上线时，从同级前端仓库运行 `npm run deploy`。数据库数据同步需要独立的操作授权。
+
 ## 按规格开发
 
 使用 Node.js 22.20 或更高版本（推荐 Node.js 24）。运行 `npm ci` 安装仓库锁定的依赖，通过 `npm run spec -- <命令>` 使用 OpenSpec CLI。

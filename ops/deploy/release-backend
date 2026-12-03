@@ -56,3 +56,13 @@ restart_api
 verify_api_version
 select_api_version "$target" verified
 trap - EXIT HUP INT TERM
+
+# Keep the active version and its immediate rollback target.
+for old_version in "$api_root"/versions/*; do
+  name=${old_version##*/}
+  if [[ -d $old_version && ! -L $old_version &&
+        $name =~ ^(backend-)?[0-9]{13}-[0-9a-f]{24}-[0-9a-f]{40}$ &&
+        versions/$name != "$target" && versions/$name != "$previous" ]]; then
+    rm -rf -- "$old_version" || echo "Could not remove an obsolete API release: $name" >&2
+  fi
+done
