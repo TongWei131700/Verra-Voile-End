@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source /usr/local/libexec/verra-deploy/backend-functions
+export PATH=/opt/verra-deploy-node/bin:/usr/local/bin:/usr/bin:/bin
+umask 022
+
+checkout=${1:?checkout}
+sha=${2:?commit}
+request=${3:?request}
+[[ $# == 3 && $(id -un) == verra-deploy && $sha =~ ^[0-9a-f]{40}$ && $request =~ ^(backend-)?[0-9]{13}-[0-9a-f]{24}$ ]]
+target="versions/$request-$sha"
+version="$api_root/$target"
+if [[ ! -d $version ]]; then
+  cd "$checkout"
+  bash "$api_tools/build-backend.sh"
+  stage=$(mktemp -d "$api_root/versions/.build.XXXXXXXX")
+  mkdir "$stage/scripts"
+  cp -a -- src node_modules package.json package-lock.json "$stage/"
+  cp -- scripts/check-catalog.cjs "$stage/scripts/"
+  chmod -R u=rwX,go=rX "$stage"
+  ln -s /var/www/verra-voile-end/uploads "$stage/uploads"
+  mv -T "$stage" "$version"
+fi
+
+# One signed first request stages the release while the original PM2 still serves.
+if [[ ! -L $api_root/verified ]]; then
+  select_api_version "$target" pending
+  echo 'Backend is staged. Waiting for the one-time PM2 to systemd cutover.'
+  for attempt in {1..300}; do
+    if [[ $(readlink "$api_root/verified" || true) == "$target" ]] &&
+       systemctl is-enabled --quiet "$api_unit" && verify_api_version; then
+      exit 0
+    fi
+    sleep 2
+  done
+  echo 'Initial backend cutover did not complete within ten minutes.' >&2
+  exit 1
+fi
+
+previous=$(readlink "$api_root/verified")
+[[ $previous =~ ^versions/(backend-)?[0-9]{13}-[0-9a-f]{24}-[0-9a-f]{40}$ && -d $api_root/$previous ]]
+restart_api() { sudo -n /usr/bin/systemctl restart verra-api.service; }
+rollback() {
+  rc=$?
+  trap - EXIT HUP INT TERM
+  if ! select_api_version "$previous" current || ! restart_api || ! verify_api_version; then
+    echo 'Restoring the last verified API version needs operator attention.' >&2
+    exit 1
+  fi
+  exit "$rc"
+}
+trap rollback EXIT
+trap 'exit 1' HUP INT TERM
+select_api_version "$target" current
+restart_api
+verify_api_version
+select_api_version "$target" verified
+trap - EXIT HUP INT TERM

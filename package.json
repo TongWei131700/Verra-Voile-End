@@ -4,6 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "deploy": "python3 ../Verra-Voile/scripts/release/request.py backend",
     "spec": "openspec",
     "spec:check": "node .github/require-specs.mjs && openspec validate --all --strict --no-interactive && openspec validate --archived --strict --no-interactive",
     "start": "node src/index.js",

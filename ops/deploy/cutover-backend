@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ $EUID == 0 && $# == 0 ]]
+source /usr/local/libexec/verra-deploy/backend-functions
+[[ ! -L $api_root/verified ]]
+target=$(readlink "$api_root/pending")
+[[ $target =~ ^versions/(backend-)?[0-9]{13}-[0-9a-f]{24}-[0-9a-f]{40}$ ]]
+[[ -f $api_root/$target/src/index.js ]]
+api_ready
+export PM2_HOME=/root/.pm2
+
+rollback() {
+  rc=$?
+  trap - EXIT HUP INT TERM
+  systemctl disable --now "$api_unit" || true
+  systemctl enable pm2-root.service || true
+  /usr/bin/pm2 restart verra-voile-api
+  api_ready
+  exit "$rc"
+}
+trap rollback EXIT
+trap 'exit 1' HUP INT TERM
+runuser -u verra-deploy -- /bin/bash -c 'source /usr/local/libexec/verra-deploy/backend-functions; select_api_version "$1" current' -- "$target"
+/usr/bin/pm2 stop verra-voile-api
+systemctl start "$api_unit"
+runuser -u verra-deploy -- /bin/bash -c 'source /usr/local/libexec/verra-deploy/backend-functions; verify_api_version'
+systemctl disable pm2-root.service
+systemctl enable "$api_unit"
+runuser -u verra-deploy -- /bin/bash -c 'source /usr/local/libexec/verra-deploy/backend-functions; select_api_version "$1" verified' -- "$target"
+trap - EXIT HUP INT TERM
