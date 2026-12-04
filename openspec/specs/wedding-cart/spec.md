@@ -43,3 +43,8 @@
 
 - **WHEN** 已认证的客户端提交的 JSON 对象缺少 `items` 或其值不是数组
 - **THEN** 接口返回 HTTP 400 和 `success: false`，当前购物车保留原有商品
+
+#### Scenario: 写入新清单失败
+
+- **WHEN** 有效身份同步新清单时数据库写入失败
+- **THEN** 接口 SHALL 返回 HTTP 500、`success: false` 和消息 `服务器内部错误`，随后读取时仍返回原有清单

@@ -62,30 +62,48 @@ router.post('/sync', async (req, res) => {
       return res.status(400).json({ success: false, message: 'items 必须是数组' })
     }
 
-    // 先删除旧数据
-    await pool.execute('DELETE FROM user_selected_products WHERE user_id = ?', [req.userId])
+    let connection = await pool.getConnection()
+    try {
+      await connection.beginTransaction()
+      try {
+        // 先删除旧数据
+        await connection.execute('DELETE FROM user_selected_products WHERE user_id = ?', [req.userId])
 
-    // 批量插入新数据
-    if (items.length > 0) {
-      const values = items.map(item => [
-        req.userId,
-        item.categoryId || '',
-        item.productId || '',
-        item.name || '',
-        item.nameEn || '',
-        item.price || 0,
-        item.unit || '€',
-        item.image || '',
-        item.qty || 1,
-        item.specs || '',
-      ])
-      const placeholders = values.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ')
-      const flatValues = values.flat()
+        // 批量插入新数据
+        if (items.length > 0) {
+          const values = items.map(item => [
+            req.userId,
+            item.categoryId || '',
+            item.productId || '',
+            item.name || '',
+            item.nameEn || '',
+            item.price || 0,
+            item.unit || '€',
+            item.image || '',
+            item.qty || 1,
+            item.specs || '',
+          ])
+          const placeholders = values.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ')
+          const flatValues = values.flat()
 
-      await pool.execute(
-        `INSERT INTO user_selected_products (user_id, category_id, product_id, name, name_en, price, unit, image, qty, specs) VALUES ${placeholders}`,
-        flatValues
-      )
+          await connection.execute(
+            `INSERT INTO user_selected_products (user_id, category_id, product_id, name, name_en, price, unit, image, qty, specs) VALUES ${placeholders}`,
+            flatValues
+          )
+        }
+        await connection.commit()
+      } catch (error) {
+        try {
+          await connection.rollback()
+        } catch (rollbackError) {
+          console.error('回滚购物车同步失败:', rollbackError)
+          connection.destroy()
+          connection = undefined
+        }
+        throw error
+      }
+    } finally {
+      connection?.release()
     }
 
     res.json({ success: true, message: '同步成功' })
